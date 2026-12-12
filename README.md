@@ -1,5 +1,7 @@
 # NexaCloud Xray-XHTTP
 
+[中文保姆级教程](README.zh-CN.md)
+
 VLESS over XHTTP (packet-up) behind NexaCloud's HTTPS domain. The container
 listens on `$PORT` (injected by NexaCloud); TLS is terminated by the
 platform, so no certificate is needed inside the container.
