@@ -43,7 +43,9 @@ EOF
 # so health checks and casual visits get a normal 200.
 cat > /tmp/nginx.conf <<EOF
 worker_processes 1;
-pid /run/nginx/nginx.pid;
+# The platform runs the container as a non-root user: every path
+# nginx writes to must live under /tmp, not /run or /var/lib/nginx.
+pid /tmp/nginx.pid;
 error_log /dev/stderr warn;
 
 events { worker_connections 1024; }
@@ -51,6 +53,11 @@ events { worker_connections 1024; }
 http {
   access_log off;
   client_max_body_size 64m;
+  client_body_temp_path /tmp/client_body;
+  proxy_temp_path /tmp/proxy;
+  fastcgi_temp_path /tmp/fastcgi;
+  uwsgi_temp_path /tmp/uwsgi;
+  scgi_temp_path /tmp/scgi;
 
   server {
     listen 0.0.0.0:${PORT};
@@ -79,15 +86,15 @@ http {
 }
 EOF
 
-mkdir -p /run/nginx
+mkdir -p /tmp/client_body /tmp/proxy /tmp/fastcgi /tmp/uwsgi /tmp/scgi
 
 /usr/local/bin/xray run -test -c /tmp/xray.json
-nginx -t -c /tmp/nginx.conf
+nginx -t -c /tmp/nginx.conf -e /dev/stderr
 
 /usr/local/bin/xray run -c /tmp/xray.json &
 XRAY_PID=$!
 
-nginx -c /tmp/nginx.conf -g 'daemon off;' &
+nginx -c /tmp/nginx.conf -e /dev/stderr -g 'daemon off;' &
 NGINX_PID=$!
 
 # Optional: Cloudflare Tunnel (named tunnel only). Set TUNNEL_TOKEN
