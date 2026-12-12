@@ -96,6 +96,13 @@ NGINX_PID=$!
 # already reaches the same nginx.
 CF_PID=""
 if [ -n "${TUNNEL_TOKEN:-}" ]; then
+  if ! command -v cloudflared >/dev/null 2>&1; then
+    echo "Downloading cloudflared (not baked into the image)..."
+    curl -fsSL -o /tmp/cloudflared \
+      https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+    chmod +x /tmp/cloudflared
+    PATH="/tmp:${PATH}"
+  fi
   cloudflared tunnel --no-autoupdate run --token "${TUNNEL_TOKEN}" &
   CF_PID=$!
   echo "Cloudflare Tunnel enabled (origin http://127.0.0.1:18080)"
