@@ -1,0 +1,119 @@
+#!/bin/sh
+set -eu
+
+PORT="${PORT:-8080}"
+WS_PATH="${WS_PATH:-/ws}"
+
+if [ -z "${UUID:-}" ]; then
+  echo "ERROR: UUID environment variable is not set." >&2
+  echo "Set UUID (and ideally a random WS_PATH) in NexaCloud > Environment Variables." >&2
+  exit 1
+fi
+
+# --- Xray config: VLESS over WebSocket, loopback only ---
+# TLS is terminated by NexaCloud at the public HTTPS domain,
+# so the container itself speaks plain HTTP/WebSocket on $PORT.
+cat > /tmp/xray.json <<EOF
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "port": 10000,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "${UUID}" } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "${WS_PATH}" }
+      }
+    }
+  ],
+  "outbounds": [
+    { "protocol": "freedom", "tag": "direct" },
+    { "protocol": "blackhole", "tag": "block" }
+  ]
+}
+EOF
+
+# --- nginx: public entry on $PORT ---
+# Exact WS path -> Xray; everything else -> a plain static page,
+# so health checks and casual visits get a normal 200.
+cat > /tmp/nginx.conf <<EOF
+worker_processes 1;
+pid /run/nginx/nginx.pid;
+error_log /dev/stderr warn;
+
+events { worker_connections 1024; }
+
+http {
+  access_log off;
+  client_max_body_size 64m;
+
+  server {
+    listen 0.0.0.0:${PORT};
+    # Fixed loopback port so an optional Cloudflare Tunnel has a
+    # stable origin regardless of the $PORT the platform injects.
+    listen 127.0.0.1:18080;
+    server_name _;
+
+    location = ${WS_PATH} {
+      proxy_pass http://127.0.0.1:10000;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade \$http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_set_header Host \$host;
+      proxy_set_header X-Real-IP \$remote_addr;
+      proxy_read_timeout 86400s;
+      proxy_send_timeout 86400s;
+    }
+
+    location / {
+      root /var/www/html;
+      index index.html;
+      try_files \$uri \$uri/ =404;
+    }
+  }
+}
+EOF
+
+mkdir -p /run/nginx
+
+/usr/local/bin/xray run -test -c /tmp/xray.json
+nginx -t -c /tmp/nginx.conf
+
+/usr/local/bin/xray run -c /tmp/xray.json &
+XRAY_PID=$!
+
+nginx -c /tmp/nginx.conf -g 'daemon off;' &
+NGINX_PID=$!
+
+# Optional: Cloudflare Tunnel (named tunnel only). Set TUNNEL_TOKEN
+# and point the tunnel's public hostname at http://127.0.0.1:18080.
+# Without the token this does nothing; the NexaCloud HTTPS domain
+# already reaches the same nginx.
+CF_PID=""
+if [ -n "${TUNNEL_TOKEN:-}" ]; then
+  cloudflared tunnel --no-autoupdate run --token "${TUNNEL_TOKEN}" &
+  CF_PID=$!
+  echo "Cloudflare Tunnel enabled (origin http://127.0.0.1:18080)"
+fi
+
+trap 'kill ${XRAY_PID} ${NGINX_PID} ${CF_PID} 2>/dev/null || true; exit 0' TERM INT
+
+echo "Listening on 0.0.0.0:${PORT}, WS path ${WS_PATH}"
+
+# If any process dies, exit so the platform restarts the container
+# instead of serving the static page with a dead proxy behind it.
+while kill -0 "${XRAY_PID}" 2>/dev/null && kill -0 "${NGINX_PID}" 2>/dev/null; do
+  if [ -n "${CF_PID}" ] && ! kill -0 "${CF_PID}" 2>/dev/null; then
+    break
+  fi
+  sleep 5
+done
+
+echo "ERROR: xray, nginx or cloudflared exited; shutting down." >&2
+kill "${XRAY_PID}" "${NGINX_PID}" ${CF_PID} 2>/dev/null || true
+exit 1
