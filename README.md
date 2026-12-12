@@ -1,6 +1,6 @@
-# NexaCloud Xray-WS
+# NexaCloud Xray-XHTTP
 
-VLESS over WebSocket behind NexaCloud's HTTPS domain. The container
+VLESS over XHTTP (packet-up) behind NexaCloud's HTTPS domain. The container
 listens on `$PORT` (injected by NexaCloud); TLS is terminated by the
 platform, so no certificate is needed inside the container.
 
@@ -32,13 +32,13 @@ The container refuses to start without `UUID`.
 ## Client
 
 VLESS, address `<project>.nexaclouds.online`, port `443`, your UUID,
-encryption `none`, transport `ws`, path = your `WS_PATH`,
-TLS on, SNI / Host = `<project>.nexaclouds.online`.
+encryption `none`, transport `xhttp`, mode `packet-up`,
+path = your `WS_PATH`, TLS on, SNI / Host = `<project>.nexaclouds.online`.
 
 Share link template:
 
 ```
-vless://<UUID>@<project>.nexaclouds.online:443?encryption=none&security=tls&type=ws&host=<project>.nexaclouds.online&path=<URL-encoded WS_PATH>#nexa
+vless://<UUID>@<project>.nexaclouds.online:443?encryption=none&security=tls&type=xhttp&mode=packet-up&host=<project>.nexaclouds.online&path=<URL-encoded WS_PATH>#nexa
 ```
 
 ## Optional: Cloudflare Tunnel
@@ -57,7 +57,7 @@ every restart.
 
 ## Limits to keep in mind
 
-- WebSocket only: no REALITY, no raw TCP, no UDP (Hysteria2/TUIC),
+- XHTTP only: no REALITY, no raw TCP, no UDP (Hysteria2/TUIC),
   because the platform only exposes the HTTPS domain.
 - Free plan: 100 GB/month, 1M requests/month, US East region.
 - Keep the node private; do not publish the UUID or share link.

@@ -10,9 +10,12 @@ if [ -z "${UUID:-}" ]; then
   exit 1
 fi
 
-# --- Xray config: VLESS over WebSocket, loopback only ---
-# TLS is terminated by NexaCloud at the public HTTPS domain,
-# so the container itself speaks plain HTTP/WebSocket on $PORT.
+# --- Xray config: VLESS over XHTTP, loopback only ---
+# TLS is terminated by NexaCloud at the public HTTPS domain, so the
+# container itself speaks plain HTTP on $PORT. XHTTP packet-up is
+# used instead of WebSocket: the platform edge (Cloudflare + Caddy)
+# let plain requests through to Xray but WebSocket upgrades hung
+# with no 101 response, while packet-up is ordinary HTTP POST/GET.
 cat > /tmp/xray.json <<EOF
 {
   "log": { "loglevel": "warning" },
@@ -26,8 +29,8 @@ cat > /tmp/xray.json <<EOF
         "decryption": "none"
       },
       "streamSettings": {
-        "network": "ws",
-        "wsSettings": { "path": "${WS_PATH}" }
+        "network": "xhttp",
+        "xhttpSettings": { "path": "${WS_PATH}", "mode": "packet-up" }
       }
     }
   ],
@@ -70,13 +73,14 @@ http {
     listen 127.0.0.1:18080;
     server_name _;
 
-    location = ${WS_PATH} {
+    # Prefix match: XHTTP requests go to ${WS_PATH} and sub-paths.
+    location ${WS_PATH} {
       proxy_pass http://127.0.0.1:10000;
       proxy_http_version 1.1;
-      proxy_set_header Upgrade \$http_upgrade;
-      proxy_set_header Connection "upgrade";
       proxy_set_header Host \$host;
       proxy_set_header X-Real-IP \$remote_addr;
+      proxy_buffering off;
+      proxy_request_buffering off;
       proxy_read_timeout 86400s;
       proxy_send_timeout 86400s;
     }
