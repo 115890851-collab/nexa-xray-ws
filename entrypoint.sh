@@ -42,9 +42,13 @@ EOF
 # Exact WS path -> Xray; everything else -> a plain static page,
 # so health checks and casual visits get a normal 200.
 cat > /tmp/nginx.conf <<EOF
+# The platform runs the container as root with dropped capabilities
+# (no CAP_CHOWN/CAP_SETUID, /run not writable). Alpine nginx defaults
+# its worker to user "nginx" (uid 100) and dies chowning temp dirs
+# to it; "user root" keeps the worker as the master user instead.
+# Every path nginx writes to must live under /tmp.
+user root;
 worker_processes 1;
-# The platform runs the container as a non-root user: every path
-# nginx writes to must live under /tmp, not /run or /var/lib/nginx.
 pid /tmp/nginx.pid;
 error_log /dev/stderr warn;
 
